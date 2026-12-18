@@ -73,7 +73,7 @@ func runSample(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	maxPages := fs.Int("max-pages", 0, "stop paging the listing after this many pages (0: read it all)")
 	base := fs.String("base", "", "StellarExpert API root (default: the public one)")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return fmt.Errorf("sample: %w", err)
 	}
 	if *tag == "" || *n <= 0 || fs.NArg() != 0 {
 		return errUsage
@@ -106,14 +106,14 @@ func runSnapshot(ctx context.Context, args []string, stderr io.Writer) error {
 	delay := fs.Duration("delay", time.Second, "pause between lookups, to stay well under the source's rate limit")
 	base := fs.String("base", "", "StellarExpert API root (default: the public one)")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return fmt.Errorf("snapshot: %w", err)
 	}
 	if *issuers == "" || *out == "" || fs.NArg() != 0 {
 		return errUsage
 	}
 	f, err := os.Open(*issuers)
 	if err != nil {
-		return err
+		return fmt.Errorf("issuers: %w", err)
 	}
 	targets, err := parseAddressList(f)
 	_ = f.Close()
@@ -139,7 +139,7 @@ func runReport(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("report", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	if err := fs.Parse(args); err != nil {
-		return err
+		return fmt.Errorf("report: %w", err)
 	}
 	if fs.NArg() != 1 {
 		return errUsage
@@ -152,5 +152,8 @@ func runReport(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("%s: no snapshots", fs.Arg(0))
 	}
 	_, err = io.WriteString(stdout, renderReport(analyze(snaps)))
-	return err
+	if err != nil {
+		return fmt.Errorf("write report: %w", err)
+	}
+	return nil
 }

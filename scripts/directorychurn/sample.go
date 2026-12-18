@@ -52,7 +52,7 @@ func listTag(ctx context.Context, l *lister, tag, without string, maxPages int, 
 		if page > 0 && delay > 0 {
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return nil, fmt.Errorf("listing: %w", ctx.Err())
 			case <-time.After(delay):
 			}
 		}
@@ -92,12 +92,12 @@ func hasTag(tags []string, tag string) bool {
 func (l *lister) page(ctx context.Context, target string) ([]listingRecord, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("listing request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := l.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("listing %s: %w", target, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {

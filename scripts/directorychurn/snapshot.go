@@ -95,7 +95,7 @@ func parseAddressList(r io.Reader) ([]Target, error) {
 		out = append(out, t)
 	}
 	if err := sc.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read issuers: %w", err)
 	}
 	if len(out) == 0 {
 		return nil, errors.New("no addresses")
@@ -159,12 +159,12 @@ func takeSnapshot(ctx context.Context, d Directory, targets []Target, delay time
 // second run the same day would silently overwrite an observation.
 func writeSnapshot(dir string, s *Snapshot) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+		return "", fmt.Errorf("snapshot dir: %w", err)
 	}
 	path := filepath.Join(dir, s.Date+".json")
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("encode snapshot: %w", err)
 	}
 	b = append(b, '\n')
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
@@ -172,14 +172,14 @@ func writeSnapshot(dir string, s *Snapshot) (string, error) {
 		if errors.Is(err, os.ErrExist) {
 			return "", fmt.Errorf("%s already exists: one snapshot per day", path)
 		}
-		return "", err
+		return "", fmt.Errorf("create %s: %w", path, err)
 	}
 	if _, err := f.Write(b); err != nil {
 		_ = f.Close()
-		return "", err
+		return "", fmt.Errorf("write %s: %w", path, err)
 	}
 	if err := f.Close(); err != nil {
-		return "", err
+		return "", fmt.Errorf("close %s: %w", path, err)
 	}
 	return path, writeChecksums(dir)
 }
@@ -187,7 +187,7 @@ func writeSnapshot(dir string, s *Snapshot) (string, error) {
 func snapshotFiles(dir string) ([]string, error) {
 	names, err := filepath.Glob(filepath.Join(dir, "????-??-??.json"))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list snapshots: %w", err)
 	}
 	sort.Strings(names)
 	return names, nil
@@ -204,12 +204,15 @@ func writeChecksums(dir string) error {
 	for _, name := range names {
 		b, err := os.ReadFile(name)
 		if err != nil {
-			return err
+			return fmt.Errorf("checksum %s: %w", name, err)
 		}
 		sum := sha256.Sum256(b)
 		fmt.Fprintf(&sb, "%s  %s\n", hex.EncodeToString(sum[:]), filepath.Base(name))
 	}
-	return os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(sb.String()), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(sb.String()), 0o644); err != nil {
+		return fmt.Errorf("write SHA256SUMS: %w", err)
+	}
+	return nil
 }
 
 // loadSnapshots reads every snapshot in dir, oldest first.
@@ -222,7 +225,7 @@ func loadSnapshots(dir string) ([]*Snapshot, error) {
 	for _, name := range names {
 		b, err := os.ReadFile(name)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read snapshot: %w", err)
 		}
 		var s Snapshot
 		if err := json.Unmarshal(b, &s); err != nil {
