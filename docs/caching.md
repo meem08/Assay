@@ -94,7 +94,9 @@ stay current**, in two places:
    documentation.
 
 So the default lifetime is exactly the advertised one and never longer: 20
-seconds of reuse, after which the answer is re-fetched. A deployment may set a
+seconds of reuse, after which the answer is re-fetched. How often directory
+tags actually change is being measured in
+[directory-churn.md](directory-churn.md). A deployment may set a
 shorter TTL, per source, or disable caching entirely with `-no-cache`.
 
 ### Why asset lists get a longer window

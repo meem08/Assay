@@ -79,6 +79,7 @@ Call `get_safety`, run the binary, consume the API.
 | [docs/serving.md](docs/serving.md) | Operating `assay serve`: flags, history state and backups, probes, metrics, rate limits, reverse proxy, hardened systemd unit |
 | [docs/api-versioning.md](docs/api-versioning.md) | What `/api/v1` guarantees: additive vs breaking changes and the deprecation process |
 | [docs/caching.md](docs/caching.md) | How the scanner caches the signals it consumes (StellarExpert directory and blocklist), and for how long |
+| [docs/directory-churn.md](docs/directory-churn.md) | Measuring how often StellarExpert directory tags change for listed issuers (collection in progress), and the directory TTL it will inform |
 | [docs/asset-lists.md](docs/asset-lists.md) | Consuming SEP-0042 Stellar Asset Lists as a second curation source, and why listing is never a safety signal |
 | [docs/timestamps.md](docs/timestamps.md) | Observation timestamp semantics: which clock each stored time comes from, and what each one means |
 | [docs/freshness.md](docs/freshness.md) | How old an attestation may be: measured flag-change rates and window guidance per use class |
