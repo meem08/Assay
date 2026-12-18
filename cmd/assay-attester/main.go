@@ -154,6 +154,12 @@ func runWatch(ctx context.Context, cfg *attester.Config, statePath string, d dep
 				"from", t.From, "to", t.To,
 				"operation_id", t.OperationID, "transaction_hash", t.TxHash, "at", t.At)
 		},
+		func(t attester.HomeDomainTransition) {
+			log.Warn("home domain transition",
+				"issuer", t.Issuer, "assets", t.Assets,
+				"from", t.From, "to", t.To,
+				"operation_id", t.OperationID, "transaction_hash", t.TxHash, "at", t.At)
+		},
 		func(err error) { log.Error("poll failed", "error", err.Error()) },
 	)
 	if errors.Is(err, context.Canceled) {
