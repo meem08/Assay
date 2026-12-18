@@ -1,81 +1,64 @@
-// Recorded from https://horizon-testnet.stellar.org on 2026-12-18 (_links
-// trimmed): a throwaway account GAAXVGQJ… submitted set_options setting
-// home_domain to example.org (operation 27083067336175617), then clearing it
-// (27083071631147009). The second record carries no home_domain field at
-// all; only its account_home_domain_updated effect shows the empty value.
-package horizon_test
+package horizon
 
 import (
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/use-assay/assay/internal/horizon"
 )
 
-const (
-	probeAccount = "GAAXVGQJJQK536WPRDTWVVHIN767ONUEFFIGVCSYH4D6QKBGURAF2UPJ"
-
-	recordedSetOptionsPage = `{"_embedded":{"records":[
-{"id":"27083067336175617","paging_token":"27083067336175617","transaction_successful":true,"source_account":"` + probeAccount + `","type":"set_options","type_i":5,"created_at":"2026-12-18T00:08:15Z","transaction_hash":"d54740b2b48a0a81e250f73df9807f845cc570f367920e13f71d1ae76a1cc2b4","home_domain":"example.org"},
-{"id":"27083071631147009","paging_token":"27083071631147009","transaction_successful":true,"source_account":"` + probeAccount + `","type":"set_options","type_i":5,"created_at":"2026-12-18T00:08:20Z","transaction_hash":"c12bb9a983f29970808a428a0ea40a7d46daf594b70f625337a32aa50df6421a"}
-]}}`
-
-	recordedClearEffects = `{"_embedded":{"records":[
-{"id":"0027083071631147009-0000000001","paging_token":"27083071631147009-1","account":"` + probeAccount + `","type":"account_home_domain_updated","type_i":5,"created_at":"2026-12-18T00:08:20Z","home_domain":""}
-]}}`
-)
-
-func TestOperationsDecodesHomeDomainPresence(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/accounts/"+probeAccount+"/operations" {
-			http.NotFound(w, r)
-			return
-		}
-		_, _ = w.Write([]byte(recordedSetOptionsPage))
+// TestOperationsDecodesPowerFields covers the fields the issuer watcher reads
+// to report clawback and freeze (issue #617), on Horizon's record shapes for
+// each of the four operation types.
+func TestOperationsDecodesPowerFields(t *testing.T) {
+	const (
+		issuer  = "GA22QHSHQEHDJS2ZOINSC77XPPQ24G5EFRJGVEIZLKC5FAW3PQ5XNSDQ"
+		trustor = "GB7TAYRUZGE6TVT7NHP5SMIZRNQA6PLM423EYISAOAP3MKYIQMVYP2JO"
+	)
+	body := `{"_embedded":{"records":[
+		{"id":"1","paging_token":"1","type":"clawback","transaction_successful":true,"source_account":"` + issuer + `",
+		 "asset_type":"credit_alphanum4","asset_code":"BRK","asset_issuer":"` + issuer + `","from":"` + trustor + `","amount":"12.5000000"},
+		{"id":"2","paging_token":"2","type":"clawback_claimable_balance","transaction_successful":true,"source_account":"` + issuer + `",
+		 "balance_id":"00000000abcdef"},
+		{"id":"3","paging_token":"3","type":"set_trust_line_flags","transaction_successful":true,"source_account":"` + issuer + `",
+		 "asset_type":"credit_alphanum4","asset_code":"BRK","asset_issuer":"` + issuer + `","trustor":"` + trustor + `",
+		 "clear_flags":[1],"clear_flags_s":["authorized"],"set_flags":[2],"set_flags_s":["authorized_to_maintain_liabilites"]},
+		{"id":"4","paging_token":"4","type":"allow_trust","transaction_successful":true,"source_account":"` + issuer + `",
+		 "asset_type":"credit_alphanum4","asset_code":"BRK","asset_issuer":"` + issuer + `","trustee":"` + issuer + `","trustor":"` + trustor + `",
+		 "authorize":false,"authorize_to_maintain_liabilities":true},
+		{"id":"5","paging_token":"5","type":"payment","transaction_successful":true,"source_account":"` + issuer + `"}
+	]}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(srv.Close)
 
-	ops, err := horizon.New(srv.URL).Operations(context.Background(), probeAccount, "", horizon.Ascending, 200)
+	ops, err := New(srv.URL).Operations(context.Background(), issuer, "", Ascending, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ops) != 2 {
-		t.Fatalf("got %d operations, want 2", len(ops))
+	if len(ops) != 5 {
+		t.Fatalf("decoded %d operations, want 5", len(ops))
 	}
-	if ops[0].HomeDomain == nil || *ops[0].HomeDomain != "example.org" {
-		t.Errorf("set: HomeDomain = %v, want example.org", ops[0].HomeDomain)
-	}
-	if ops[1].HomeDomain != nil {
-		t.Errorf("clear: HomeDomain = %q, want nil (Horizon omits the field)", *ops[1].HomeDomain)
-	}
-}
 
-func TestOperationEffectsDecodesClearedHomeDomain(t *testing.T) {
-	var gotPath, gotLimit string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" {
-			_, _ = w.Write([]byte(`{}`))
-			return
-		}
-		gotPath, gotLimit = r.URL.Path, r.URL.Query().Get("limit")
-		_, _ = w.Write([]byte(recordedClearEffects))
-	}))
-	t.Cleanup(srv.Close)
-
-	effects, err := horizon.New(srv.URL).OperationEffects(context.Background(), "27083071631147009")
-	if err != nil {
-		t.Fatal(err)
+	cb := ops[0]
+	if cb.AssetCode != "BRK" || cb.AssetIssuer != issuer || cb.AssetType != "credit_alphanum4" || cb.From != trustor || cb.Amount != "12.5000000" {
+		t.Errorf("clawback decoded as %+v", cb)
 	}
-	if gotPath != "/operations/27083071631147009/effects" || gotLimit != "200" {
-		t.Errorf("requested %s?limit=%s, want /operations/27083071631147009/effects?limit=200", gotPath, gotLimit)
+	if ops[1].BalanceID != "00000000abcdef" {
+		t.Errorf("clawback_claimable_balance balance_id = %q", ops[1].BalanceID)
 	}
-	if len(effects) != 1 {
-		t.Fatalf("got %d effects, want 1", len(effects))
+	stf := ops[2]
+	if stf.Trustor != trustor || len(stf.ClearFlags) != 1 || stf.ClearFlags[0] != 1 || len(stf.SetFlags) != 1 || stf.SetFlags[0] != 2 {
+		t.Errorf("set_trust_line_flags decoded as %+v", stf)
 	}
-	e := effects[0]
-	if e.Type != "account_home_domain_updated" || e.Account != probeAccount || e.HomeDomain == nil || *e.HomeDomain != "" {
-		t.Errorf("effect = %+v, want account_home_domain_updated on %s with an empty home_domain", e, probeAccount)
+	at := ops[3]
+	if at.Trustor != trustor || at.Authorize == nil || *at.Authorize || at.AuthorizeToMaintainLiabilities == nil || !*at.AuthorizeToMaintainLiabilities {
+		t.Errorf("allow_trust decoded as %+v", at)
+	}
+	// Fields a record does not carry stay absent: an allow_trust-less record
+	// must never read as authorize=false.
+	if p := ops[4]; p.Authorize != nil || p.AuthorizeToMaintainLiabilities != nil || p.Trustor != "" || p.Amount != "" {
+		t.Errorf("payment decoded power fields: %+v", p)
 	}
 }

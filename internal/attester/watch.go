@@ -289,18 +289,40 @@ func (w *Watcher) Checkpoint() error {
 	return nil
 }
 
+// PollResult is everything one poll observed: flag transitions, home_domain
+// transitions, and uses of clawback or freeze (issue #617). Each list is
+// oldest first per issuer.
+type PollResult struct {
+	Transitions []FlagTransition
+	HomeDomains []HomeDomainTransition
+	Exercised   []PowerExercised
+}
+
 // Poll reads every operation each issuer gained since the last poll, filters
 // them client-side, and returns the flag and home_domain transitions they
 // caused, oldest first. An issuer whose fetch fails keeps the cursor of the
 // last operation it fully applied, so the next poll retries from that point
 // instead of skipping operations.
+//
+// Poll drops the PowerExercised events the same operations produced; use
+// PollEvents to receive them too.
 func (w *Watcher) Poll(ctx context.Context) (Transitions, error) {
-	var out Transitions
+	r, err := w.PollEvents(ctx)
+	return Transitions{Flags: r.Transitions, HomeDomains: r.HomeDomains}, err
+}
+
+// PollEvents is Poll, also returning each use of clawback or freeze by an
+// attested issuer. All come from the same pass over the same operations, so
+// the cursor, retry and checkpoint behavior is the same for each: an event
+// is reported at least once.
+func (w *Watcher) PollEvents(ctx context.Context) (PollResult, error) {
+	var out PollResult
 	var firstErr error
 	for _, st := range w.issuers {
-		ts, err := w.pollIssuer(ctx, st)
-		out.Flags = append(out.Flags, ts.Flags...)
-		out.HomeDomains = append(out.HomeDomains, ts.HomeDomains...)
+		r, err := w.pollIssuer(ctx, st)
+		out.Transitions = append(out.Transitions, r.Transitions...)
+		out.HomeDomains = append(out.HomeDomains, r.HomeDomains...)
+		out.Exercised = append(out.Exercised, r.Exercised...)
 		if err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -308,8 +330,8 @@ func (w *Watcher) Poll(ctx context.Context) (Transitions, error) {
 	return out, firstErr
 }
 
-func (w *Watcher) pollIssuer(ctx context.Context, st *issuerState) (Transitions, error) {
-	var out Transitions
+func (w *Watcher) pollIssuer(ctx context.Context, st *issuerState) (PollResult, error) {
+	var out PollResult
 	for {
 		ops, err := w.h.Operations(ctx, st.issuer, st.cursor, horizon.Ascending, operationsPageSize)
 		if err != nil {
@@ -339,10 +361,14 @@ func (w *Watcher) pollIssuer(ctx context.Context, st *issuerState) (Transitions,
 				})
 				st.homeDomain = domain
 			}
+			if ev, ok := DetectPowerExercised(st.issuer, op); ok {
+				ev.Assets = append([]string(nil), st.assets...)
+				out.Exercised = append(out.Exercised, ev)
+			}
 			next, changed := ApplyOperation(st.flags, st.issuer, op)
 			if changed {
 				added, removed := flagDelta(st.flags, next)
-				out.Flags = append(out.Flags, FlagTransition{
+				out.Transitions = append(out.Transitions, FlagTransition{
 					Issuer:      st.issuer,
 					Assets:      append([]string(nil), st.assets...),
 					From:        st.flags,
@@ -368,7 +394,18 @@ func (w *Watcher) pollIssuer(ctx context.Context, st *issuerState) (Transitions,
 // reported, not fatal: a Horizon blip must not stop the watch. After each
 // poll's transitions are emitted, the position is checkpointed; an issuer
 // whose fetch failed kept its cursor, so checkpointing it is safe.
-func (w *Watcher) Run(ctx context.Context, interval time.Duration, emit func(FlagTransition), emitDomain func(HomeDomainTransition), onErr func(error)) error {
+//
+// Run reports neither home_domain transitions nor uses of clawback or
+// freeze; RunEvents does.
+func (w *Watcher) Run(ctx context.Context, interval time.Duration, emit func(FlagTransition), onErr func(error)) error {
+	return w.RunEvents(ctx, interval, emit, nil, nil, onErr)
+}
+
+// RunEvents is Run, also calling emitDomain for each home_domain transition
+// and emitPower for each use of clawback or freeze by an attested issuer. A
+// nil callback drops its events. Each poll's events are emitted before the
+// checkpoint, so they are at least once, like transitions.
+func (w *Watcher) RunEvents(ctx context.Context, interval time.Duration, emit func(FlagTransition), emitDomain func(HomeDomainTransition), emitPower func(PowerExercised), onErr func(error)) error {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -376,12 +413,19 @@ func (w *Watcher) Run(ctx context.Context, interval time.Duration, emit func(Fla
 		case <-ctx.Done():
 			return fmt.Errorf("watch stopped: %w", ctx.Err())
 		case <-t.C:
-			ts, err := w.Poll(ctx)
-			for _, tr := range ts.Flags {
+			r, err := w.PollEvents(ctx)
+			for _, tr := range r.Transitions {
 				emit(tr)
 			}
-			for _, tr := range ts.HomeDomains {
-				emitDomain(tr)
+			if emitDomain != nil {
+				for _, tr := range r.HomeDomains {
+					emitDomain(tr)
+				}
+			}
+			if emitPower != nil {
+				for _, ev := range r.Exercised {
+					emitPower(ev)
+				}
 			}
 			if err != nil && ctx.Err() == nil {
 				onErr(err)

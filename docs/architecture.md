@@ -53,7 +53,7 @@ Every Go package, its responsibility, and the boundary it must respect.
 | `internal/cache` | Thread-safe in-memory TTL cache for HTTP responses and reputation queries. | No I/O. In-memory storage only; leaf package used by `internal/stellarexpert`. |
 | `internal/clockskew` | Detects and records upstream clock skew from response `Date` headers. | No I/O; a pure comparison of two timestamps, used by the fetchers. |
 | `internal/clockskew` | Records upstream `Date` headers that disagree with the scanner host's clock as scan-scoped diagnostics. | No I/O. Observations travel on `context.Context`; they never alter source timestamps. |
-| `internal/differential` | Compares Assay scanner reports against stellar-core XDR ledger state. | Test and verification utility; reads XDR and ledger state, no production dependencies. |
+| `internal/differential` | Compares Assay scanner reports against stellar-core XDR ledger state, and reads a contract holder's SAC balance entry for `internal/scan` (#619). | Reads XDR and ledger state over Soroban RPC; no production dependencies of its own. |
 | `internal/docindex` | Test-only check that the README docs tables stay in sync with `docs/`: every document is linked from the README, and every README link into `docs/` resolves. | Test-only; no production code, no I/O beyond reading the repository's own markdown. |
 | `internal/fixtures` | Utilities to read, diff, refresh, and validate test fixture manifests and provenance. | Filesystem I/O for fixtures; outbound HTTP when re-capturing. Offline and test only. |
 | `internal/sac` | Derives a classic asset's Stellar Asset Contract address for a network, exactly as `stellar contract id asset` does. | **No I/O.** A pure function of asset and network passphrase. |
@@ -163,6 +163,7 @@ flowchart TD
     MECH --> EXP
 
     SCAN --> ASSETLIST
+    SCAN --> DIFF
     SCAN --> HZ
     SCAN --> MECH
     SCAN --> SEP1

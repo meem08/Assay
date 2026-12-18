@@ -410,6 +410,21 @@ type Subject struct {
 	// HolderLedger is the ledger sequence Horizon reported for the holder trustline query.
 	HolderLedger int64
 
+	// HolderContract marks a C… contract holder (issue #619). A contract
+	// cannot hold a trustline: its balance of a classic asset is an entry in
+	// the asset's Stellar Asset Contract storage, read over Stellar RPC rather
+	// than Horizon. HolderTrustline then carries that entry's authorized and
+	// clawback fields (IsAuthorizedToMaintainLiabilities is always false: a
+	// SAC balance has no partial-freeze state), and the other Holder* fields
+	// keep their meaning with RPC as the source.
+	HolderContract bool
+	// HolderSAC is the SAC address the contract holder's balance was read
+	// from. Set only with HolderContract.
+	HolderSAC string
+	// HolderSourceURL is the RPC endpoint the contract holder's balance was
+	// read through, cited as the evidence URL. Set only with HolderContract.
+	HolderSourceURL string
+
 	// ScannedAt is when the scan started. It is the report-level timestamp:
 	// evidence carries the time of the source it came from, and the report
 	// carries the time the subject assembly began.

@@ -66,6 +66,11 @@ type Server struct {
 	// DefaultExposureTimeout; the field also lets tests exercise deadline
 	// behavior with short, deterministic durations.
 	ExposureTimeout time.Duration
+	// ExposureConcurrency is how many of a page's assets one exposure request
+	// scans at once. Zero uses DefaultExposureConcurrency; 1 scans the page
+	// sequentially. The page order and the deadline semantics are the same at
+	// every value.
+	ExposureConcurrency int
 	// ScanLimiter rate-limits GET /api/v1/scan per client address.
 	// When nil, no rate limit is applied — nil means "off", not "default".
 	// The limit is intentionally off by default for local use and development;

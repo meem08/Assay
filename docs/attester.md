@@ -5,7 +5,8 @@
 need no key material:
 
 - `--dry-run --once`: scan, derive `attest()` arguments, derive the SAC address, print, and stop before signing.
-- `--watch`: report authorization-flag and `home_domain` changes on attested issuers as they land.
+- `--watch`: report authorization-flag and `home_domain` changes on attested
+  issuers as they land, and each use of clawback or freeze by one.
 - `diff`: compare two dry-run outputs (used by CI).
 
 **There is no signing mode.** Running without `--dry-run` or `--watch` is
@@ -136,6 +137,41 @@ Two details follow [freshness.md](freshness.md):
 
 A failed poll is logged and retried from the same cursor on the next interval,
 so a Horizon blip skips nothing.
+
+### Powers exercised
+
+Assay's severity reports what an issuer *can* do. The watcher also reports
+when an attested issuer *does* it: it logs a `power exercised` JSON line for
+each of these operations in the issuer's stream, when the transaction
+succeeded and the issuer is the operation's source.
+
+| Operation | Reported as | When |
+| --- | --- | --- |
+| `clawback` | `power: clawback` | Always. Carries the holder (`account`), `asset` and `amount`. |
+| `clawback_claimable_balance` | `power: clawback` | Always. Carries the `balance_id`; Horizon's record names no asset or amount. |
+| `set_trust_line_flags` | `power: freeze` | When it clears `authorized` without setting it. Carries the trustor, the asset, and `authorization`: `unauthorized`, or `authorized_to_maintain_liabilities` for a partial freeze. |
+| `allow_trust` | `power: freeze` | When `authorize` is `false`. Same fields as above. |
+
+Each line also carries the issuer, its attested assets, and the operation,
+transaction and time. Events ride the same cursor and checkpoint as flag
+transitions, so they are replayed after downtime with `--state` and reported
+at least once.
+
+What is deliberately not reported:
+
+- A `set_trust_line_flags` that clears only
+  `authorized_to_maintain_liabilities`. Whether that revokes anything depends
+  on the trustline's previous state, which the record does not carry, and
+  reporting a freeze that did not happen would overstate the issuer.
+- Changes to a trustline's own clawback flag, and authorizations. They are
+  not uses of a power against a holder.
+- Operations by other accounts that appear in the issuer's stream, such as
+  another issuer clawing back an asset this issuer holds.
+
+**Reported only.** A use of a power changes no flag the watcher tracks and has
+no effect on severity. The issuer already held the power, and its flags (and
+so its severity) said so before the event. The event is evidence for a holder
+to read. Nothing feeds it back into a scan, a severity or an attestation.
 
 ### Resuming across restarts (`--state`)
 

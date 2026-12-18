@@ -812,6 +812,12 @@ func (s *Scanner) SubjectWithHolder(ctx context.Context, a mechanics.Asset, hold
 	if holder == "" {
 		return sub, nil
 	}
+	// A C… holder is a contract: its balance is a SAC storage entry read over
+	// RPC, not a Horizon trustline (issue #619).
+	if IsContractHolder(holder) {
+		s.fillContractHolder(ctx, sub, a, holder)
+		return sub, nil
+	}
 	// An M… holder is a virtual account: it has no ledger entry, so the
 	// trustline lookup has to be made against the base G… account. The
 	// original address and its multiplexing id are kept on the Subject so the

@@ -191,8 +191,11 @@ not benefit — `-no-cache` is the honest choice there if you want it.
   under `-race`) but it does not deduplicate in-flight requests.
 - **No persistence.** The cache is in-process and starts empty. A restart, or a
   fresh CLI invocation, re-fetches.
-- **No staleness warning in the report.** The times *are* the warning: a
+- **No staleness warning in the report body.** The times *are* the warning: a
   consumer reads `retrieved_at` against `scanned_at`. Nothing is silently
-  smoothed into "just now".
+  smoothed into "just now". The freshness evaluator does read them, though: a
+  report's age is measured from its oldest `retrieved_at`, so a cached answer
+  ages the whole verdict, and `stale_reason` names the cached source. See
+  [freshness.md](freshness.md#a-verdict-is-as-old-as-its-oldest-input).
 - **Not a licence to run at any rate.** Caching reduces request volume; it does
   not make polling StellarExpert equivalent to a bulk mirror of their data.
